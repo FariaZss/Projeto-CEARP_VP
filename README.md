@@ -49,7 +49,7 @@ Na primeira subida, o script `docker/mysql/init/01-schemas-e-usuarios.sh` cria o
 
 ### 2. Gerar as chaves do JWT (obrigatório na primeira vez)
 
-A chave privada que assina os tokens (`privateKey.pem`) **não está no repositório**: ela está no `.gitignore`. Quem tem essa chave consegue gerar tokens válidos para qualquer usuário e qualquer papel (inclusive `ADMIN`), então ela nunca deve ir para o GitHub. Por isso, depois de clonar, cada pessoa gera o próprio par de chaves. Sem ele, o `usuarios-service` não consegue emitir tokens no login.
+A chave privada que assina os tokens (`privateKey.pem`) **não está no repositório**: ela está no `.gitignore`. Quem tem essa chave consegue gerar tokens válidos para qualquer usuário e qualquer papel (inclusive `ADMIN`), então ela não foi enviada ao GitHub. Por isso, depois de clonar, cada pessoa gera o próprio par de chaves. Sem ele, o `usuarios-service` não consegue emitir tokens no login.
 
 Na raiz do projeto, rode:
 
