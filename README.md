@@ -47,7 +47,46 @@ Na primeira subida, o script `docker/mysql/init/01-schemas-e-usuarios.sh` cria o
 
 > O script só roda com o volume vazio. Se mudar senhas ou o script depois, recrie o volume: `docker compose down -v` (isso apaga os dados).
 
-### 2a. Rodar os serviços em modo dev (um terminal para cada)
+### 2. Gerar as chaves do JWT (obrigatório na primeira vez)
+
+A chave privada que assina os tokens (`privateKey.pem`) **não está no repositório**: ela está no `.gitignore`. Quem tem essa chave consegue gerar tokens válidos para qualquer usuário e qualquer papel (inclusive `ADMIN`), então ela nunca deve ir para o GitHub. Por isso, depois de clonar, cada pessoa gera o próprio par de chaves. Sem ele, o `usuarios-service` não consegue emitir tokens no login.
+
+Na raiz do projeto, rode:
+
+```bash
+cd usuarios-service/src/main/resources
+
+# chave privada RSA 2048 em formato PKCS#8 (cabeçalho "BEGIN PRIVATE KEY"), o formato que o SmallRye JWT lê
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out privateKey.pem
+
+# chave pública correspondente, usada pelos três serviços para validar os tokens
+openssl rsa -in privateKey.pem -pubout -out publicKey.pem
+
+# os outros serviços precisam da MESMA chave pública
+cp publicKey.pem ../../../../carrinhos-service/src/main/resources/publicKey.pem
+cp publicKey.pem ../../../../almoco-service/src/main/resources/publicKey.pem
+
+cd ../../../..
+```
+
+Ao final, os arquivos devem estar assim:
+
+| Arquivo | Onde | Versionado? |
+|---|---|---|
+| `privateKey.pem` | só em `usuarios-service/src/main/resources/` | **não** (ignorado pelo git) |
+| `publicKey.pem` | em `src/main/resources/` dos três serviços, com conteúdo idêntico | sim |
+
+Os nomes dos arquivos precisam ser exatamente esses, porque o `application.properties` aponta para eles (`smallrye.jwt.sign.key.location=privateKey.pem` e `mp.jwt.verify.publickey.location=publicKey.pem`).
+
+Observações:
+
+- Para conferir que as três chaves públicas batem: `sha256sum */src/main/resources/publicKey.pem` deve mostrar o mesmo hash nas três linhas. Se forem diferentes, o login funciona, mas o Carrinhos e o Almoço respondem **401** a todas as requisições.
+- Gerar um par novo faz os tokens emitidos antes deixarem de valer, então é preciso fazer login de novo.
+- O `publicKey.pem` que vem no repositório pertence ao par antigo. Depois de gerar o seu, a versão nova aparece como modificada no `git status`. Num fork próprio, você pode versioná-la normalmente, porque a chave pública não é segredo.
+- No Windows, use o `openssl` que vem com o Git Bash.
+- No modo container (3b), as chaves vão dentro do `.jar`. Gere-as **antes** do `mvn package`.
+
+### 3a. Rodar os serviços em modo dev (um terminal para cada)
 
 ```bash
 cd usuarios-service  && ./mvnw quarkus:dev
@@ -55,7 +94,7 @@ cd carrinhos-service && ./mvnw quarkus:dev
 cd almoco-service    && ./mvnw quarkus:dev
 ```
 
-### 2b. Ou rodar tudo em containers
+### 3b. Ou rodar tudo em containers
 
 ```bash
 mvn package -DskipTests                       # na raiz: compila os três serviços
@@ -159,11 +198,7 @@ O estado de cada dependência aparece em `/q/health/group/dependencias` (no Usu�
 
 ## Segurança
 
-- Os arquivos `privateKey.pem` (só no Usuários) e `publicKey.pem` (nos três) foram gerados para o trabalho. **Para produção, gere um par novo** e não versione a chave privada:
-  ```bash
-  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out privateKey.pem
-  openssl rsa -in privateKey.pem -pubout -out publicKey.pem
-  ```
+- A chave privada do JWT (`privateKey.pem`) **não é versionada**: ela está no `.gitignore` e foi tirada do repositório antes do primeiro envio ao GitHub. Com ela, qualquer pessoa poderia emitir tokens válidos, inclusive de `ADMIN`. Cada ambiente (cada desenvolvedor, homologação, produção) gera o próprio par, como explica o passo [2. Gerar as chaves do JWT](#2-gerar-as-chaves-do-jwt-obrigatório-na-primeira-vez). Em produção, guarde a chave privada fora do código, num cofre de segredos ou num volume montado no container, e aponte para ela com a variável `SMALLRYE_JWT_SIGN_KEY_LOCATION`.
 - Senhas de usuários são gravadas com PBKDF2-HMAC-SHA256 (210 mil iterações, salt aleatório).
 - Cada serviço conecta ao MySQL com um usuário que só enxerga o próprio schema.
 - O reenvio agendado de almoços usa um token de serviço de 5 minutos com o papel `SERVICO`, aceito só em `PUT /almoco/atualiza_visitantes`.
