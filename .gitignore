@@ -1,0 +1,8 @@
+.env
+**/target/
+.idea/
+.vscode/
+*.iml
+
+# Chave privada JWT (não versionar)
+privateKey.pem

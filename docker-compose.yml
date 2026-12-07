@@ -1,0 +1,117 @@
+# Plataforma CEARP-VP
+#
+#   Só o banco (para rodar os serviços com ./mvnw quarkus:dev):
+#     docker compose up -d mysql
+#
+#   Tudo em containers (compile antes: mvn package -DskipTests na raiz):
+#     docker compose --profile apps up -d --build
+#
+# Limites de memória e opções de JVM seguem a estimativa de produção do README.
+name: cearp-vp
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+x-java-opts: &java-opts "-XX:MaxRAMPercentage=70 -Dquarkus.http.host=0.0.0.0 -Djava.util.logging.manager=org.jboss.logmanager.LogManager"
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: cearp-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_dev}
+      USUARIOS_DB_PASSWORD: ${USUARIOS_DB_PASSWORD:-usuarios_dev}
+      CARRINHOS_DB_PASSWORD: ${CARRINHOS_DB_PASSWORD:-carrinhos_dev}
+      ALMOCO_DB_PASSWORD: ${ALMOCO_DB_PASSWORD:-almoco_dev}
+      TZ: ${TZ:-America/Sao_Paulo}
+    command:
+      - --innodb-buffer-pool-size=256M
+      - --max-connections=100
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      # só na máquina local; em produção não exponha a 3306
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    mem_limit: 768m
+    logging: *logging
+
+  usuarios-service:
+    profiles: ["apps"]
+    build:
+      context: ./usuarios-service
+      dockerfile: src/main/docker/Dockerfile.jvm
+    image: cearp/usuarios-service:1.0.0
+    container_name: cearp-usuarios
+    restart: unless-stopped
+    environment:
+      DB_HOST: mysql
+      USUARIOS_DB_PASSWORD: ${USUARIOS_DB_PASSWORD:-usuarios_dev}
+      ALMOCO_URL: http://almoco-service:8083
+      JAVA_OPTS_APPEND: *java-opts
+      TZ: ${TZ:-America/Sao_Paulo}
+    ports:
+      - "8081:8081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    mem_limit: 320m
+    logging: *logging
+
+  carrinhos-service:
+    profiles: ["apps"]
+    build:
+      context: ./carrinhos-service
+      dockerfile: src/main/docker/Dockerfile.jvm
+    image: cearp/carrinhos-service:1.0.0
+    container_name: cearp-carrinhos
+    restart: unless-stopped
+    environment:
+      DB_HOST: mysql
+      CARRINHOS_DB_PASSWORD: ${CARRINHOS_DB_PASSWORD:-carrinhos_dev}
+      USUARIOS_URL: http://usuarios-service:8081
+      JAVA_OPTS_APPEND: *java-opts
+      TZ: ${TZ:-America/Sao_Paulo}
+    ports:
+      - "8082:8082"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    mem_limit: 288m
+    logging: *logging
+
+  almoco-service:
+    profiles: ["apps"]
+    build:
+      context: ./almoco-service
+      dockerfile: src/main/docker/Dockerfile.jvm
+    image: cearp/almoco-service:1.0.0
+    container_name: cearp-almoco
+    restart: unless-stopped
+    environment:
+      DB_HOST: mysql
+      ALMOCO_DB_PASSWORD: ${ALMOCO_DB_PASSWORD:-almoco_dev}
+      JAVA_OPTS_APPEND: *java-opts
+      TZ: ${TZ:-America/Sao_Paulo}
+    ports:
+      - "8083:8083"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    mem_limit: 256m
+    logging: *logging
+
+volumes:
+  mysql-data:
